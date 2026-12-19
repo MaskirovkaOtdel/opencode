@@ -284,7 +284,29 @@ function enterNodeScope(node: AnyNode): Set<string> | undefined {
     for (const decl of loopHead.declarations) collectPattern(decl.id, names)
     return names
   }
+  if (node.type === "SwitchStatement") {
+    // One lexical scope spans every case: a non-var declaration in any case
+    // binds for the whole switch, so collect across all consequents.
+    const names = new Set<string>()
+    for (const switchCase of node.cases) collectDeclarations(switchCase.consequent, names)
+    return names
+  }
+  if (node.type === "StaticBlock") {
+    const names = new Set<string>()
+    collectDeclarations(node.body, names)
+    return names
+  }
   return undefined
+}
+
+function collectDeclarations(statements: ReadonlyArray<Statement | ModuleDeclaration>, names: Set<string>) {
+  for (const statement of statements) {
+    if (statement.type === "FunctionDeclaration" && statement.id) names.add(statement.id.name)
+    if (statement.type === "ClassDeclaration" && statement.id) names.add(statement.id.name)
+    if (statement.type === "VariableDeclaration" && statement.kind !== "var") {
+      for (const decl of statement.declarations) collectPattern(decl.id, names)
+    }
+  }
 }
 
 function collectScope(container: Program | BlockStatement, includeVar: boolean): Set<string> {

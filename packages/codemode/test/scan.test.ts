@@ -89,3 +89,49 @@ describe("CodeMode.scanTools", () => {
     expect(shadowed).toMatchObject({ ok: true, value: { wake: true, state: 9 } })
   })
 })
+
+describe("CodeMode.scanTools scopes", () => {
+  test("ignores tools shadowed inside a switch statement", () => {
+    const scanned = CodeMode.scanTools(`
+      switch (kind) {
+        case "a": {
+          const tools = { any: () => 1 }
+          tools.any()
+          break
+        }
+        case "b":
+          break
+      }
+      return []
+    `)
+    expect(scanned).toEqual(Result.succeed([]))
+  })
+
+  test("ignores tools shadowed by a switch-level declaration", () => {
+    const scanned = CodeMode.scanTools(`
+      switch (kind) {
+        case "a":
+          const tools = { any: () => 1 }
+          break
+        case "b":
+          tools.any()
+          break
+      }
+      return []
+    `)
+    expect(scanned).toEqual(Result.succeed([]))
+  })
+
+  test("ignores tools shadowed inside a class static block", () => {
+    const scanned = CodeMode.scanTools(`
+      class Holder {
+        static {
+          const tools = { any: () => 1 }
+          tools.any()
+        }
+      }
+      return []
+    `)
+    expect(scanned).toEqual(Result.succeed([]))
+  })
+})
