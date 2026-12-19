@@ -7,7 +7,6 @@ import { Hash } from "@opencode/util/hash"
 // should reload changed local graphs, not repeat unchanged evaluations.
 export function createPluginSources(watch: (file: string) => Promise<void>) {
   const sources = new Map<string, Source>()
-  const cleanups: Array<() => void> = []
   const watching = new Set<Promise<void>>()
   return {
     read: async (entrypoint: string) => {
@@ -20,10 +19,13 @@ export function createPluginSources(watch: (file: string) => Promise<void>) {
       const track = (file: string, directory = false) => {
         if (files.has(file)) return
         files.set(file, { digest: digest(file, directory), directory })
-        const pending = watch(file).finally(() => watching.delete(pending))
+        // Watching is best-effort reload notification: a failed watch must
+        // never reject the load it was registered from, so swallow its error
+        // on the tracked promise itself instead of only on a detached branch.
+        const pending = watch(file)
+          .catch(() => {})
+          .finally(() => watching.delete(pending))
         watching.add(pending)
-        // Watch setup can be interrupted while module evaluation is still pending.
-        void pending.catch(() => {})
       }
       track(fileURLToPath(entrypoint))
       const { prepareSource } = await import("#plugin-source")
@@ -31,15 +33,18 @@ export function createPluginSources(watch: (file: string) => Promise<void>) {
         entrypoint,
         track,
       )
-      if (prepared.dispose) cleanups.push(prepared.dispose)
       // Cache the attempt before evaluating it: unchanged failing modules must
       // not repeat import-time effects on every filesystem notification.
       const loaded = prepared.load().then((module) => ({ version: prepared.version, module }))
-      sources.set(entrypoint, { loaded, files })
+      const superseded = sources.get(entrypoint)
+      sources.set(entrypoint, { loaded, files, dispose: prepared.dispose })
+      // A superseded generation is never resolved through again, so release
+      // its runtime hooks now instead of accumulating them until dispose.
+      if (superseded?.dispose && superseded.dispose !== prepared.dispose) superseded.dispose()
       return loaded.finally(() => Promise.all(watching))
     },
     dispose: () => {
-      for (const cleanup of cleanups.splice(0)) cleanup()
+      for (const source of sources.values()) source.dispose?.()
       sources.clear()
     },
   }
@@ -48,6 +53,7 @@ export function createPluginSources(watch: (file: string) => Promise<void>) {
 type Source = {
   loaded: Promise<{ version: string; module: unknown }>
   files: Map<string, { digest: string; directory: boolean }>
+  dispose?: () => void
 }
 
 function digest(file: string, directory: boolean) {
