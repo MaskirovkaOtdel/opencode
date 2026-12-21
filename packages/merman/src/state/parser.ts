@@ -1,4 +1,9 @@
-import { decodeMermaidText, firstMeaningfulMermaidLine, numberedMermaidLines } from "../core/mermaid.js"
+import {
+  decodeMermaidText,
+  firstMeaningfulMermaidLine,
+  numberedMermaidLines,
+  stripMermaidTrailingComment,
+} from "../core/mermaid.js"
 import { splitDiagramLines } from "../core/text-lines.js"
 import { MermaidSyntaxError } from "../diagnostics.js"
 import { normalizeStateDiagramEndpoint, stateDiagramEndMarkerId, stateDiagramStartMarkerId } from "./endpoint.js"
@@ -75,7 +80,7 @@ function resolveCompositeTransitions(
 }
 
 export function isMermaidStateDiagram(content: string): boolean {
-  return isMermaidHeader(firstMeaningfulMermaidLine(content) ?? "")
+  return isMermaidHeader(stripMermaidTrailingComment(firstMeaningfulMermaidLine(content) ?? ""))
 }
 
 export function parseMermaidStateDiagram(content: string): StateDiagram {
@@ -90,21 +95,24 @@ export function parseMermaidStateDiagram(content: string): StateDiagram {
   let direction: StateDiagramDirection = DEFAULT_DIRECTION
 
   for (const source of numberedMermaidLines(content)) {
-    const line = source.text
+    const rawLine = source.text
     if (pendingNote) {
-      if (NOTE_END_RE.test(line)) {
+      if (NOTE_END_RE.test(rawLine)) {
         notes.push({
           target: pendingNote.target,
           position: pendingNote.position,
           lines: pendingNote.lines.map(decodeMermaidText),
         })
         pendingNote = undefined
-      } else if (line || pendingNote.lines.length > 0) {
-        pendingNote.lines.push(line)
+      } else if (rawLine || pendingNote.lines.length > 0) {
+        pendingNote.lines.push(rawLine)
       }
       continue
     }
 
+    // Note bodies above stay raw; statements take `%%` as a trailing comment, as in the
+    // gantt/gitgraph/timeline parsers.
+    const line = stripMermaidTrailingComment(rawLine)
     if (!line || line.startsWith("%%") || isMermaidHeader(line)) continue
 
     if (line === "}") {

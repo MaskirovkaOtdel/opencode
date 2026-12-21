@@ -11,6 +11,7 @@ import {
   firstMeaningfulMermaidLine,
   meaningfulNumberedMermaidLines,
   stripMermaidQuotes as stripQuotes,
+  stripMermaidTrailingComment,
 } from "../core/mermaid.js"
 
 const DEFAULT_DIRECTION = "TD" satisfies FlowchartDirection
@@ -330,7 +331,7 @@ function resolveSubgraphEndpoints(
 }
 
 export function isMermaidFlowchartDiagram(content: string): boolean {
-  return FLOWCHART_HEADER_RE.test(firstMeaningfulMermaidLine(content) ?? "")
+  return FLOWCHART_HEADER_RE.test(stripMermaidTrailingComment(firstMeaningfulMermaidLine(content) ?? ""))
 }
 
 export function parseMermaidFlowchartDiagram(content: string): FlowchartDiagram {
@@ -353,7 +354,7 @@ export function parseMermaidFlowchartDiagram(content: string): FlowchartDiagram 
   let direction: FlowchartDirection = DEFAULT_DIRECTION
 
   for (const source of meaningfulNumberedMermaidLines(content)) {
-    const line = source.text
+    const line = stripMermaidTrailingComment(source.text)
     if (line.length > MAX_FLOWCHART_LINE_LENGTH) {
       throw new MermaidSyntaxError("flowchart", source.lineNumber, line, "Flowchart statement is too long")
     }

@@ -5,7 +5,7 @@ import { expectDiagram } from "../test/diagram.js"
 import { renderStateDiagram } from "./diagram.js"
 import { createStateDiagramDrawing, drawStateDiagramGrid } from "./drawing.js"
 import { createStateDiagramLayout } from "./layout.js"
-import { parseMermaidStateDiagram } from "./parser.js"
+import { isMermaidStateDiagram, parseMermaidStateDiagram } from "./parser.js"
 import { prepareVisibleStateDiagram } from "./visible-model.js"
 
 function expectCompleteStateDiagram(source: string, output = renderStateDiagram(source)): void {
@@ -1382,5 +1382,23 @@ stateDiagram-v2
         ).toBe(true)
       }
     }
+  })
+})
+
+describe("trailing comments", () => {
+  test("accepts a trailing comment on transitions and the header", () => {
+    const diagram = parseMermaidStateDiagram("stateDiagram-v2 %% v2\n  [*] --> Idle %% start\n  Idle --> [*] %% done")
+    expect(diagram.transitions.map((transition) => `${transition.from}->${transition.to}`)).toEqual([
+      "__start->Idle",
+      "Idle->__end",
+    ])
+    expect(isMermaidStateDiagram("stateDiagram-v2 %% v2\n  [*] --> Idle")).toBe(true)
+  })
+
+  test("keeps %% inside note bodies as text", () => {
+    const diagram = parseMermaidStateDiagram(
+      "stateDiagram-v2\n  Idle --> [*]\n  note right of Idle\n    50%% charged\n  end note",
+    )
+    expect(diagram.notes[0]?.lines).toEqual(["50%% charged"])
   })
 })

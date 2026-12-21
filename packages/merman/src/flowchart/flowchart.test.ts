@@ -13,7 +13,7 @@ import {
   visualLength,
 } from "./layout.js"
 import { flowchartEdgeLabelLayout, flowchartRouteLabelLayout } from "./labels.js"
-import { parseMermaidFlowchartDiagram } from "./parser.js"
+import { isMermaidFlowchartDiagram, parseMermaidFlowchartDiagram } from "./parser.js"
 import { renderFlowchartDiagram } from "./render.js"
 import { flowchartSourceConnector } from "./routing.js"
 import { renderGridStyledText, resolveFlowchartStyleColors } from "./style.js"
@@ -2829,5 +2829,29 @@ flowchart LR
 
     expect(styled.chunks.some((chunk) => chunk.text.includes("Alpha") && chunk.fg?.equals(node))).toBe(true)
     expect(styled.chunks.some((chunk) => chunk.text.includes("╭") && chunk.fg?.equals(nodeBorder))).toBe(true)
+  })
+})
+
+describe("trailing comments", () => {
+  test("accepts a trailing comment on statements, the header, and subgraph end", () => {
+    const diagram = parseMermaidFlowchartDiagram(
+      "flowchart TD %% direction\n  A[Start] %% the start\n  A --> B %% go to B\n  subgraph S %% group\n    B --> C\n  end %% done",
+    )
+    expect(diagram.direction).toBe("TD")
+    expect(diagram.edges.map((edge) => `${edge.from}->${edge.to}`)).toEqual(["A->B", "B->C"])
+    expect(diagram.nodes.find((node) => node.id === "A")?.label).toBe("Start")
+  })
+
+  test("detects a flowchart whose header carries a trailing comment", () => {
+    expect(isMermaidFlowchartDiagram("flowchart LR %% sideways\n  A --> B")).toBe(true)
+  })
+
+  test("keeps %% inside node labels and edge labels as text", () => {
+    const diagram = parseMermaidFlowchartDiagram(
+      'flowchart TD\n  A[100%% done] --> B\n  B --> C["50%% off"]\n  C -->|50%%| D',
+    )
+    expect(diagram.nodes.find((node) => node.id === "A")?.label).toBe("100%% done")
+    expect(diagram.nodes.find((node) => node.id === "C")?.label).toBe("50%% off")
+    expect(diagram.edges[2]?.label).toBe("50%%")
   })
 })
