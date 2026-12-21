@@ -41,7 +41,7 @@ export interface Adapter {
   readonly info: () => Effect.Effect<Info>
   readonly base?: () => Effect.Effect<Base | null, DiffError>
   readonly branches: (options?: BranchOptions) => Effect.Effect<BranchList>
-  readonly status: () => Effect.Effect<FileStatus[]>
+  readonly status: () => Effect.Effect<FileStatus[], DiffError>
   readonly diff: (mode: Mode, options?: DiffOptions) => Effect.Effect<FileDiff.Info[], DiffError>
 }
 

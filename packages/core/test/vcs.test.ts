@@ -1136,6 +1136,23 @@ describe.concurrent("Vcs", () => {
     ),
   )
 
+  it.live("surfaces an error instead of no changes when git cannot read the repository", () =>
+    withGit((directory) =>
+      Effect.gen(function* () {
+        // No commits yet: the working diff is built from the status
+        // listing alone, so a listing failure is the whole answer.
+        yield* Effect.promise(() => fs.writeFile(path.join(directory, "file.txt"), "base\n"))
+        const vcs = yield* Vcs.Service
+        expect((yield* vcs.diff("working")).map((row) => row.file)).toEqual(["file.txt"])
+        // A corrupt index makes every listing command fail. That must not
+        // read back as a clean working tree.
+        yield* Effect.promise(() => fs.writeFile(path.join(directory, ".git", "index"), "garbage"))
+        expect(yield* vcs.diff("working").pipe(Effect.flip)).toMatchObject({ _tag: "Vcs.DiffError" })
+      }),
+    ),
+    30_000,
+  )
+
   it.live("diffs explicit remote-only bases without borrowing another fork's branch", () =>
     withGit((directory) =>
       Effect.gen(function* () {

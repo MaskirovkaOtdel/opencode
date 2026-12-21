@@ -77,7 +77,9 @@ export const VcsHandler = HttpApiBuilder.group(Api, "server.vcs", (handlers) =>
         response(
           Effect.gen(function* () {
             const vcs = yield* Vcs.Service
-            return yield* vcs.status()
+            return yield* vcs
+              .status()
+              .pipe(Effect.mapError((error) => new ServiceUnavailableError({ service: "vcs", message: error.message })))
           }),
         ),
       )

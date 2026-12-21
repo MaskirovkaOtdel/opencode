@@ -230,6 +230,16 @@ function makeGit(proc: AppProcess.Interface, env?: Record<string, string>) {
     return (yield* run(args, opts)).text()
   })
 
+  // Listing commands feed the "what changed" answer, so a failed run must
+  // surface instead of reading as an empty listing: a repository git
+  // cannot read (corrupt index, unsafe ownership, a lock it cannot take)
+  // is not a repository with no changes.
+  const listed = Effect.fnUntraced(function* (args: string[], opts: { cwd: string }) {
+    const result = yield* run(args, opts)
+    if (result.exitCode !== 0) return yield* new DiffError({ message: "Unable to list Git changes" })
+    return result.text()
+  })
+
   const lines = Effect.fnUntraced(function* (args: string[], opts: { cwd: string }) {
     return (yield* text(args, opts))
       .split(/\r?\n/)
@@ -381,7 +391,7 @@ function makeGit(proc: AppProcess.Interface, env?: Record<string, string>) {
   ) {
     const pathspecs = names ? names.map((name) => `:(literal)${name}`) : ["."]
     return nuls(
-      yield* text(
+      yield* listed(
         ["status", "--porcelain=v1", `--untracked-files=${untracked}`, "--no-renames", "-z", "--", ...pathspecs],
         { cwd },
       ),
@@ -410,7 +420,7 @@ function makeGit(proc: AppProcess.Interface, env?: Record<string, string>) {
 
   const stats = Effect.fn("VcsGit.stats")(function* (cwd: string, ref: string, target?: string) {
     return numstat(
-      yield* text(
+      yield* listed(
         ["diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", ref, ...(target ? [target] : []), "--", "."],
         { cwd },
       ),
@@ -497,7 +507,7 @@ function makeGit(proc: AppProcess.Interface, env?: Record<string, string>) {
   })
 
   const worktreeStats = Effect.fn("VcsGit.worktreeStats")(function* (cwd: string) {
-    return numstat(yield* text(["diff", "--no-ext-diff", "--no-renames", "--numstat", "-z"], { cwd }))
+    return numstat(yield* listed(["diff", "--no-ext-diff", "--no-renames", "--numstat", "-z"], { cwd }))
   })
 
   const worktreePatch = Effect.fn("VcsGit.worktreePatch")(function* (cwd: string, options?: PatchOptions) {
