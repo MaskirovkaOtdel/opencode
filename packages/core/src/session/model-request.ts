@@ -341,6 +341,68 @@ export const unsupportedParts = (
   api?: string,
 ) => replaceMedia(messages, (media) => unsupportedMedia(media, capabilities, provider, api))
 
+// Stored history can echo prompt-renderer control tokens (e.g. `<|start|>`,
+// `</rfl:parameter>`) back as visible text. The Console gateway parses them as
+// structure and fails the whole request, so break the delimiter while keeping
+// the text human-readable. Scoped to that gateway like the xAI image rule in
+// unsupportedMedia: other providers render these strings fine, and rewriting
+// their tool results could corrupt edits copied back into files.
+const CONSOLE_PROVIDER = "opencode"
+const CONTROL_TOKEN = /<\|[A-Za-z0-9_]+\||<\/?rfl:[A-Za-z0-9_]+>/g
+
+const sanitizeText = (text: string) => text.replace(CONTROL_TOKEN, (token) => `<\u200b${token.slice(1)}`)
+
+const sanitizeResultText = (value: unknown) => (typeof value === "string" ? sanitizeText(value) : value)
+
+/**
+ * Neutralizes echoed control tokens in prompt-visible text for Console-routed
+ * requests; messages without them, and all messages for other providers, are
+ * returned unchanged. Stored history and checkpoints keep the original text:
+ * this runs at send time only.
+ */
+export const sanitizeControlTokens = (messages: LLMRequest["messages"], provider?: string) => {
+  if (provider !== CONSOLE_PROVIDER) return messages
+  const toolResult = (part: ToolResultPart) => {
+    const result = part.result
+    if (result.type === "text" || result.type === "error") {
+      const value = sanitizeResultText(result.value)
+      return value === result.value ? part : { ...part, result: { ...result, value } }
+    }
+    if (result.type !== "content") return part
+    const value = mapChanged(result.value, (item): Content => {
+      if (item.type !== "text") return item
+      const text = sanitizeText(item.text)
+      return text === item.text ? item : { ...item, text }
+    })
+    return value === result.value ? part : { ...part, result: { ...result, value } }
+  }
+  const textPart = <T extends { readonly text: string }>(part: T): T => {
+    const text = sanitizeText(part.text)
+    return text === part.text ? part : { ...part, text }
+  }
+  return mapChanged(messages, (message) => {
+    switch (message.role) {
+      case "system":
+        return message
+      case "user": {
+        const content = mapChanged(message.content, (part) => (part.type === "text" ? textPart(part) : part))
+        return content === message.content ? message : new UserMessage({ ...message, content })
+      }
+      case "assistant": {
+        const content = mapChanged(message.content, (part) => {
+          if (part.type === "text" || part.type === "reasoning") return textPart(part)
+          return part.type === "tool-result" ? toolResult(part) : part
+        })
+        return content === message.content ? message : new AssistantMessage({ ...message, content })
+      }
+      case "tool": {
+        const content = mapChanged(message.content, toolResult)
+        return content === message.content ? message : new ToolMessage({ ...message, content })
+      }
+    }
+  })
+}
+
 const mediaKind = (mime: string): MediaLimit.MediaKind | undefined => mimeToModality(Mime.essence(mime))
 
 const removedNote = (media: { mime: string; name: string | undefined }) => {
@@ -562,11 +624,14 @@ export const layer = Layer.effect(
         system,
         messages: boundMedia(
           unsupportedParts(
-            // Strip the stored metadata hooks could read, so it never reaches the provider.
-            (converted ? shaped.messages.map(SessionHookMessage.fromHook) : input.messages).map((message) => {
-              const { metadata, ...rest } = message
-              return metadata === undefined ? message : Message.make(rest)
-            }),
+            sanitizeControlTokens(
+              // Strip the stored metadata hooks could read, so it never reaches the provider.
+              (converted ? shaped.messages.map(SessionHookMessage.fromHook) : input.messages).map((message) => {
+                const { metadata, ...rest } = message
+                return metadata === undefined ? message : Message.make(rest)
+              }),
+              model.model.provider,
+            ),
             model.capabilities,
             model.model.provider,
             model.model.api.name,

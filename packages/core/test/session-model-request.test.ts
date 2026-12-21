@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
-import { Message, ToolMessage, ToolResultPart, Media, UserMessage, TextPart } from "@opencode/ai/effect"
-import { boundMedia, unsupportedParts } from "@opencode/core/session/model-request"
+import { Message, ToolMessage, ToolResultPart, Media, UserMessage, TextPart, ReasoningPart } from "@opencode/ai/effect"
+import { boundMedia, sanitizeControlTokens, unsupportedParts } from "@opencode/core/session/model-request"
 
 const capabilities = (input: string[]) => ({ tools: true, input, output: ["text"] })
 
@@ -459,5 +459,104 @@ describe("SessionModelRequest.boundMedia", () => {
         value: [{ type: "text" }, { type: "file", name: "second.png" }],
       },
     })
+  })
+})
+
+describe("SessionModelRequest.sanitizeControlTokens", () => {
+  const console_ = "opencode"
+
+  test("neutralizes echoed renderer control tokens in text and reasoning", () => {
+    const messages = sanitizeControlTokens(
+      [
+        Message.assistant([
+          ReasoningPart.make("thinking <|start|>user"),
+          TextPart.make("patch.</rfl:parameter><|start|>user<|message|>quoted"),
+        ]),
+      ],
+      console_,
+    )
+
+    expect(messages[0]?.content).toEqual([
+      ReasoningPart.make("thinking <\u200b|start|>user"),
+      TextPart.make("patch.<\u200b/rfl:parameter><\u200b|start|>user<\u200b|message|>quoted"),
+    ])
+  })
+
+  test("covers underscore tokens and opening namespaced tags", () => {
+    const messages = sanitizeControlTokens(
+      [Message.user([TextPart.make("a <|im_start|> b <|eot_id|> c <rfl:parameter> d")])],
+      console_,
+    )
+
+    expect(messages[0]?.content).toEqual([
+      TextPart.make("a <\u200b|im_start|> b <\u200b|eot_id|> c <\u200brfl:parameter> d"),
+    ])
+  })
+
+  test("leaves other providers untouched", () => {
+    const first = Message.user([TextPart.make("thinking <|start|>user")])
+    const messages = sanitizeControlTokens([first], "openai")
+
+    expect(messages[0]).toBe(first)
+  })
+
+  test("neutralizes control tokens nested in tool results", () => {
+    const messages = sanitizeControlTokens(
+      [
+        Message.tool(
+          ToolResultPart.make({
+            id: "call_1",
+            name: "shell",
+            result: {
+              type: "content",
+              value: [{ type: "text", text: "output <|constrain|> done" }],
+            },
+          }),
+        ),
+      ],
+      console_,
+    )
+
+    expect(messages[0]?.content[0]).toMatchObject({
+      type: "tool-result",
+      result: {
+        type: "content",
+        value: [{ type: "text", text: "output <\u200b|constrain|> done" }],
+      },
+    })
+  })
+
+  test("neutralizes control tokens in plain text tool results", () => {
+    const messages = sanitizeControlTokens(
+      [
+        Message.tool(
+          ToolResultPart.make({
+            id: "call_1",
+            name: "shell",
+            result: { type: "text", value: "log <|end|> tail" },
+          }),
+        ),
+      ],
+      console_,
+    )
+
+    expect(messages[0]?.content[0]).toMatchObject({
+      type: "tool-result",
+      result: { type: "text", value: "log <\u200b|end|> tail" },
+    })
+  })
+
+  test("leaves ordinary markup and code untouched", () => {
+    const first = Message.user([TextPart.make("compare a < b && <div>hi</div> with Vec<String>")])
+    const messages = sanitizeControlTokens([first], console_)
+
+    expect(messages[0]).toBe(first)
+  })
+
+  test("returns identical messages unchanged", () => {
+    const first = Message.user([TextPart.make("plain")])
+    const messages = sanitizeControlTokens([first], console_)
+
+    expect(messages[0]).toBe(first)
   })
 })
