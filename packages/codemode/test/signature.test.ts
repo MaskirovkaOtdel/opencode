@@ -122,6 +122,13 @@ describe("pretty signature rendering", () => {
     expect(pretty).toContain('  /** @default ["a","b"] @minItems 2 @maxItems 5 */\n  tags?: Array<string>')
   })
 
+  test("an empty enum renders as never instead of an empty type", () => {
+    expect(jsonSchemaToTypeScript({ type: "string", enum: [] })).toBe("never")
+    expect(jsonSchemaToTypeScript({ type: "object", properties: { a: { type: "string", enum: [] } } }, true)).toBe(
+      ["{", "  a?: never,", "}"].join("\n"),
+    )
+  })
+
   test("skips an unserializable default rather than emitting a broken summary", () => {
     const pretty = jsonSchemaToTypeScript(
       { type: "object", properties: { size: { type: "number", default: 1n } } },

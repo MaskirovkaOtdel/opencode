@@ -164,7 +164,7 @@ const renderSchema = (
     ])
   }
   if (schema.const !== undefined) return renderLiteral(schema.const)
-  if (schema.enum) return schema.enum.map(renderLiteral).join(" | ")
+  if (schema.enum) return schema.enum.length === 0 ? "never" : schema.enum.map(renderLiteral).join(" | ")
   const listed = schema.anyOf ?? schema.oneOf
   const alternatives = listed?.some((item) => item.type === "number")
     ? listed.filter((item) => !effectNumberSentinel(item))
