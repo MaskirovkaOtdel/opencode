@@ -45,8 +45,12 @@ export const absoluteColumn = customType<{
   },
 })
 
-// Legacy sessions may persist an empty directory. Keep that existing value
-// readable while normalizing and validating every real directory.
+// Legacy sessions may persist an empty directory, and older builds could
+// store a value that is not a path at all (a URL ended up in this column).
+// Keep those existing values readable while normalizing and validating
+// every real directory: reads pass an unparseable value through untouched
+// instead of throwing and taking down every query that hydrates the row,
+// while writes still have to be absolute paths.
 export const directoryColumn = customType<{
   data: string
   driverData: string
@@ -59,7 +63,9 @@ export const directoryColumn = customType<{
     return input ? absolute(input) : input
   },
   fromDriver(input) {
-    return input ? toPlatform(absolute(input)) : input
+    if (!input) return input
+    const stored = storedAbsolutePath(input)
+    return stored === undefined ? input : toPlatform(stored)
   },
 })
 
