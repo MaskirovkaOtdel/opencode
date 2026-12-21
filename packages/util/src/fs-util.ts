@@ -105,7 +105,7 @@ export namespace FSUtil {
       const writeJson = Effect.fn("FileSystem.writeJson")(function* (path: string, data: unknown, mode?: number) {
         const content = JSON.stringify(data, null, 2)
         yield* fs.writeFileString(path, content)
-        if (mode) yield* fs.chmod(path, mode)
+        if (mode !== undefined) yield* fs.chmod(path, mode)
       })
 
       const ensureDir = Effect.fn("FileSystem.ensureDir")(function* (path: string) {
@@ -136,7 +136,7 @@ export namespace FSUtil {
               }),
           ),
         )
-        if (mode) yield* fs.chmod(path, mode)
+        if (mode !== undefined) yield* fs.chmod(path, mode)
       })
 
       const scan = Effect.fn("FileSystem.scan")(function* (pattern: string, options?: Glob.Options) {
