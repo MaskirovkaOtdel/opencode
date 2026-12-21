@@ -1,6 +1,7 @@
 //! Parse errors are opaque: the agent only needs to know whether the patch is valid.
 
 use opencode_api::js::is_whitespace;
+use unicode_normalization::UnicodeNormalization;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hunk {
@@ -241,7 +242,7 @@ fn seek(lines: &[String], pattern: &[String], start: usize, eof: bool) -> Option
 
 fn normalize(value: &str) -> String {
     value
-        .chars()
+        .nfc()
         .map(|char| match char {
             '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' => '\'',
             '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{201F}' => '"',
@@ -362,5 +363,17 @@ mod tests {
         let append = vec![Chunk { new_lines: vec!["z".into()], ..Chunk::default() }];
         assert_eq!(derive("f", &append, "a\n"), Ok("a\nz\n".into()));
         assert!(derive("f", &chunks, "x\n").is_err());
+    }
+
+    #[test]
+    fn derives_when_patch_lines_use_a_different_unicode_normal_form() {
+        // The file holds precomposed é (U+00E9); the patch line is decomposed (e + U+0301).
+        // `Patch.derive` in TypeScript NFC-normalizes both sides at the fuzzy compare level, so this matches.
+        let chunks = vec![Chunk {
+            old_lines: vec!["cafe\u{301}".into()],
+            new_lines: vec!["caf\u{e8}".into()],
+            ..Chunk::default()
+        }];
+        assert_eq!(derive("f", &chunks, "caf\u{e9}\nsecond\n"), Ok("caf\u{e8}\nsecond\n".into()));
     }
 }
