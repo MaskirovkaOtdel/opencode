@@ -74,7 +74,7 @@ export function createPersistentPtyClient(api: OpenCodeClient, options: PtyClien
       url.searchParams.set("attachment_id", input.attachmentID)
       url.searchParams.set("takeover", String(input.takeover ?? false))
       url.searchParams.set("input_protocol", "1")
-      url.protocol = url.protocol === "https:" ? "wss:" : "ws:"
+      url.protocol = url.protocol === "https:" || url.protocol === "wss:" ? "wss:" : "ws:"
 
       const socket = options.openSocket?.(url) ?? new WebSocket(url)
       socket.binaryType = "arraybuffer"

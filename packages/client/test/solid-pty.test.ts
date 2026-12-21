@@ -34,6 +34,24 @@ describe("createPersistentPtyClient", () => {
     expect(socket.binaryType).toBe("arraybuffer")
   })
 
+  test("keeps a wss base URL secure instead of downgrading the socket to ws", async () => {
+    let socketURL: URL | undefined
+    const api = OpenCode.make({
+      baseUrl: "https://server.example",
+      fetch: async () => Response.json({ data: { ticket: "ticket-1", expires_in: 60 } }),
+    })
+    const pty = createPersistentPtyClient(api, {
+      url: "wss://server.example",
+      openSocket(url) {
+        socketURL = url
+        return { binaryType: "blob" } as unknown as WebSocket
+      },
+    })
+
+    await pty.connect({ ptyID: "pty_1", cursor: 0, attachmentID: "attachment_1" })
+    expect(socketURL?.protocol).toBe("wss:")
+  })
+
   test("does not open a socket when ticket minting fails", async () => {
     let opened = false
     const api = OpenCode.make({

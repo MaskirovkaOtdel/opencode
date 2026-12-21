@@ -39,7 +39,7 @@ export const ensureMachineClient = Effect.fn("cli.machine.client")(function* () 
 export function machineReach(urls: ReadonlyArray<string>): Array<Machine.Reach> {
   const parsed = urls.map((raw) => {
     const url = new URL(MACHINE_LINK_PATH, raw)
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:"
+    url.protocol = url.protocol === "https:" || url.protocol === "wss:" ? "wss:" : "ws:"
     return { href: url.href, loopback: isLoopback(url.hostname) }
   })
   const ordered = [...parsed.filter((entry) => !entry.loopback), ...parsed.filter((entry) => entry.loopback)]

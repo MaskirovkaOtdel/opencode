@@ -57,6 +57,13 @@ describe("machine reach", () => {
     ])
   })
 
+  test("keeps wss addresses secure instead of downgrading them to ws", () => {
+    expect(machineReach(["wss://gpu.example.com:8443", "ws://10.0.0.8:4096"])).toEqual([
+      { type: "url", url: "wss://gpu.example.com:8443/api/experimental/machine/link" },
+      { type: "url", url: "ws://10.0.0.8:4096/api/experimental/machine/link" },
+    ])
+  })
+
   test("--url replaces server URLs with that single validated address", async () => {
     const client = {
       server: {
