@@ -437,6 +437,24 @@ fn run_version(binary: &Path) -> Result<String, String> {
     }
     let mut child = cmd.spawn().map_err(|e| format!("Failed to run {}: {e}", binary.display()))?;
     let mut stdout = child.stdout.take();
+    // Drain stderr on its own thread: a child that fills the stderr pipe
+    // buffer blocks before it can exit, and the wait below would only ever
+    // report a timeout. The contents are not used, mirroring how the
+    // contender probe in service.rs keeps its child's stderr moving.
+    if let Some(mut stderr) = child.stderr.take() {
+        std::thread::Builder::new()
+            .name("opencode-cli-ver-err".into())
+            .spawn(move || {
+                let mut sink = [0u8; 8192];
+                loop {
+                    match stderr.read(&mut sink) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {}
+                    }
+                }
+            })
+            .ok();
+    }
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("opencode-cli-ver".into())
