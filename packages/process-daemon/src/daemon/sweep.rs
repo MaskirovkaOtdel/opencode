@@ -38,10 +38,25 @@ fn same_path(left: &Path, right: &Path) -> bool {
     )
 }
 
+/// `FileType::is_symlink` only covers `IO_REPARSE_TAG_SYMLINK`; a Windows
+/// junction is a mount-point reparse point that reports as a plain
+/// directory. Reject every reparse point, like `daemon/windows.rs` does.
+#[cfg(windows)]
+fn is_reparse_point(metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_point(_metadata: &fs::Metadata) -> bool {
+    false
+}
+
 pub(super) fn runtime(directory: &Path, now: SystemTime) -> Result<()> {
     // Symlinks and Windows junctions are never followed or removed.
     let metadata = fs::symlink_metadata(directory)?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+    if !metadata.is_dir() || metadata.file_type().is_symlink() || is_reparse_point(&metadata) {
         return Ok(());
     }
     let age = now.duration_since(metadata.modified()?).unwrap_or_default();
