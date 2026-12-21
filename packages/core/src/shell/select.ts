@@ -192,7 +192,9 @@ export function resolve(input: ResolveInput, configShell?: string, options?: Opt
   if (configShell) return select(configShell, options, filter, bin)
   if (options?.gitbash) return select(process.env.SHELL, options, filter, bin)
   const cached = input.priority === "compat" ? defaultCompatible : defaultConfigured
-  if (cached && cached.bin === bin) return cached.value
+  // Nobody calls resolve.reset in production, so revalidate the cheap way:
+  // a cached path that has been removed from disk must not keep winning.
+  if (cached && cached.bin === bin && (!rooted(cached.value) || stat(cached.value)?.isFile())) return cached.value
   const value = environment(bin, filter)
   if (input.priority === "compat") defaultCompatible = { bin, value }
   if (input.priority === "config") defaultConfigured = { bin, value }
