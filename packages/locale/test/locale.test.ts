@@ -53,6 +53,8 @@ describe("locale cookies", () => {
     expect(localeFromCookieHeader(`${cookie("zh")}`)).toBe("zh")
     expect(localeFromCookieHeader("other=1")).toBeNull()
     expect(localeFromCookieHeader(null)).toBeNull()
+    expect(localeFromCookieHeader("oc_locale=%")).toBeNull()
+    expect(localeFromCookieHeader("oc_locale=%E0%A4%A")).toBeNull()
     expect(clearCookie()).toContain("Max-Age=0")
   })
 })

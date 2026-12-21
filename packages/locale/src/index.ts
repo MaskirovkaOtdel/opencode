@@ -180,7 +180,13 @@ export function localeFromCookieHeader(header: string | null) {
     ?.slice(`${LOCALE_COOKIE}=`.length)
 
   if (!raw) return null
-  return parseLocale(decodeURIComponent(raw))
+  // A malformed escape in a cookie sent by anything else makes
+  // decodeURIComponent throw; that is a missing locale, not a crash.
+  try {
+    return parseLocale(decodeURIComponent(raw))
+  } catch {
+    return null
+  }
 }
 
 export function cookie(locale: Locale) {
