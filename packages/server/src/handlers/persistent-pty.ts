@@ -227,18 +227,20 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
             return HttpServerResponse.empty({ status: 403 })
 
           const params = yield* HttpServerRequest.ParsedSearchParams
-          const ticket = singleSearchParam(params, PTY_CONNECT_TICKET_QUERY)
-          if (ticket !== undefined && !(yield* tickets.consume({ ticket, ptyID: ctx.params.ptyID })))
-            return HttpServerResponse.empty({ status: 403 })
-          if (ticket === undefined && ServerAuth.required(auth) && !(yield* authorizedRequest(ctx.request, auth)))
-            return HttpServerResponse.empty({ status: 401 })
-
           const cursor = Number(singleSearchParam(params, "cursor") ?? "0")
           const role = singleSearchParam(params, "role") === "observer" ? "observer" : "controller"
           const framedInput = singleSearchParam(params, "input_protocol") === "1"
           const attachmentID = singleSearchParam(params, "attachment_id") ?? crypto.randomUUID()
           const takeover = singleSearchParam(params, "takeover") === "true"
+          // Validate before consuming: a ticket is single-use, so a request
+          // that fails validation here must not burn the caller's ticket.
           if (!Number.isSafeInteger(cursor) || cursor < 0) return HttpServerResponse.empty({ status: 400 })
+
+          const ticket = singleSearchParam(params, PTY_CONNECT_TICKET_QUERY)
+          if (ticket !== undefined && !(yield* tickets.consume({ ticket, ptyID: ctx.params.ptyID })))
+            return HttpServerResponse.empty({ status: 403 })
+          if (ticket === undefined && ServerAuth.required(auth) && !(yield* authorizedRequest(ctx.request, auth)))
+            return HttpServerResponse.empty({ status: 401 })
 
           const socket = yield* Effect.orDie(ctx.request.upgrade)
           const outbox = yield* Queue.unbounded<Outbound>()

@@ -505,6 +505,16 @@ smoke(
       )
       if (!isRecord(ticket.data) || typeof ticket.data.ticket !== "string") throw new Error("Invalid connect ticket")
       const connectTicket = ticket.data.ticket
+      // A connect attempt that fails validation must not consume the
+      // single-use ticket: the same ticket still upgrades below.
+      yield* Effect.promise(async () => {
+        const bad = new URL(`/api/experimental/persistent-pty/${first.id}/connect`, base)
+        bad.searchParams.set("ticket", connectTicket)
+        bad.searchParams.set("cursor", "-1")
+        const response = await fetch(bad)
+        expect(response.status).toBe(400)
+        await response.arrayBuffer()
+      })
       yield* request(base, "DELETE", `/api/experimental/persistent-pty/${first.id}`)
       yield* Effect.promise(async () => {
         const url = new URL(`/api/experimental/persistent-pty/${first.id}/connect`, base)

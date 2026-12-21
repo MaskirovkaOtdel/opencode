@@ -180,6 +180,12 @@ export const makeBrowserTunnel = Effect.gen(function* () {
       return HttpServerResponse.empty({ status: 403 })
     }
 
+    // Check the request can be upgraded before consuming: a ticket is
+    // single-use, so a request that fails here must not burn it.
+    if (Option.isNone(yield* Effect.option(request.upgrade))) {
+      return HttpServerResponse.empty({ status: 400 })
+    }
+
     const ref = LocationServiceMap.canonical(requestRef(request))
     const binding = yield* gateway.consumeTicket({
       ticket,
@@ -190,10 +196,6 @@ export const makeBrowserTunnel = Effect.gen(function* () {
     })
     if (!binding) {
       return HttpServerResponse.empty({ status: 403 })
-    }
-
-    if (Option.isNone(yield* Effect.option(request.upgrade))) {
-      return HttpServerResponse.empty({ status: 400 })
     }
 
     return yield* Effect.gen(function* () {

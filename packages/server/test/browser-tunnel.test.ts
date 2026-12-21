@@ -165,6 +165,12 @@ it.live(
       expect(info.status).toBe(401)
       yield* Effect.promise(() => info.text())
 
+      // A request that cannot be upgraded is refused before the ticket is
+      // consumed, so the same ticket still upgrades below.
+      const plain = yield* Effect.promise(() => fetch(url, { headers: { ...headers, authorization: authHeader } }))
+      expect(plain.status).toBe(400)
+      yield* Effect.promise(() => plain.text())
+
       // Native WS only on the successful path. After the HTTP attach request ends, this socket still owns the attachment.
       const socket = yield* Effect.acquireRelease(
         Effect.sync(() => {
