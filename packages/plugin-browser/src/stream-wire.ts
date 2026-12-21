@@ -161,7 +161,7 @@ export function encodeFrame(frame: Frame): Uint8Array {
     }
     case FrameType.RESET: {
       assertStreamID(frame.streamID)
-      const reasonBytes = encoder.encode(frame.reason.slice(0, MAX_REASON_BYTES)).subarray(0, MAX_REASON_BYTES)
+      const reasonBytes = encodeReason(frame.reason)
       const out = allocHeader(FrameType.RESET, frame.streamID, 2 + reasonBytes.byteLength)
       const view = new DataView(out.buffer, out.byteOffset, out.byteLength)
       view.setUint16(FRAME_HEADER_BYTES, frame.code, false)
@@ -176,7 +176,7 @@ export function encodeFrame(frame: Frame): Uint8Array {
       return out
     }
     case FrameType.GOAWAY: {
-      const reasonBytes = encoder.encode(frame.reason.slice(0, MAX_REASON_BYTES)).subarray(0, MAX_REASON_BYTES)
+      const reasonBytes = encodeReason(frame.reason)
       const out = allocHeader(FrameType.GOAWAY, 0, 2 + reasonBytes.byteLength)
       const view = new DataView(out.buffer, out.byteOffset, out.byteLength)
       view.setUint16(FRAME_HEADER_BYTES, frame.code, false)
@@ -274,6 +274,15 @@ export function decodeFrame(raw: Uint8Array): Frame {
     default:
       throw new WireProtocolError(`Unknown stream frame type: ${type}.`)
   }
+}
+
+/** Encodes a RESET/GOAWAY reason capped at MAX_REASON_BYTES of UTF-8, backing off to a code point boundary. */
+function encodeReason(reason: string) {
+  const bytes = encoder.encode(reason)
+  if (bytes.byteLength <= MAX_REASON_BYTES) return bytes
+  let end = MAX_REASON_BYTES
+  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--
+  return bytes.subarray(0, end)
 }
 
 function allocHeader(type: number, streamID: number, payloadLength: number) {
