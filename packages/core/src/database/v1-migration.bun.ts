@@ -49,6 +49,7 @@ export type Warning = {
   readonly messageID?: string
   readonly partID?: string
   readonly observedType?: string
+  readonly size?: number
 }
 
 export type TransformResult = {
@@ -219,6 +220,11 @@ type NextMessage = {
 const lock = Semaphore.makeUnsafe(1)
 const MIGRATION_STATE_KEY = "migration.v1-v2"
 const EVENT_DELETE_BATCH_SIZE = 1_000
+// Part rows above this size are almost always inline attachment payloads, not
+// conversation content. 16 MiB of JSON is already far beyond any real text
+// part, and parsing a row past it risks exhausting the heap (see #50076,
+// where a single 233 MB row aborted the migration on every restart).
+const MAX_PART_DATA_LENGTH = 16 * 1024 * 1024
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 const decodeMessage = Schema.decodeUnknownOption(SessionV1.Info)
 const decodePart = Schema.decodeUnknownOption(SessionV1.Part)
@@ -242,6 +248,30 @@ export function transformSession(input: TransformInput): TransformResult {
   const messageIDs = new Set(input.messages.map((row) => row.id))
   const parts = input.parts
     .map((row) => {
+      // Parsing one oversized part multiplies its size several times over in
+      // memory and can kill the whole migration with an out-of-memory error,
+      // which the resume cursor then retries forever. Skip it like any other
+      // unusable row instead. See MAX_PART_DATA_LENGTH.
+      if (row.data.length > MAX_PART_DATA_LENGTH) {
+        warnings.push(
+          messageIDs.has(row.message_id)
+            ? {
+                reason: "oversized-part",
+                sessionID: input.session.id,
+                messageID: row.message_id,
+                partID: row.id,
+                size: row.data.length,
+              }
+            : {
+                reason: "orphan-part",
+                sessionID: input.session.id,
+                messageID: row.message_id,
+                partID: row.id,
+                size: row.data.length,
+              },
+        )
+        return undefined
+      }
       const value = Option.getOrUndefined(decodeJson(row.data))
       const observedType = value && typeof value === "object" && "type" in value ? String(value.type) : undefined
       if (!messageIDs.has(row.message_id)) {
@@ -1169,9 +1199,10 @@ function migrateFile(part: SessionV1.FilePart) {
   if (comma < 0) return []
   const header = part.url.slice(0, comma)
   const payload = part.url.slice(comma + 1)
-  const data = header.endsWith(";base64")
-    ? Buffer.from(payload, "base64").toString("base64")
-    : Buffer.from(decodeURIComponent(payload)).toString("base64")
+  // A base64 payload is already in the form the new schema stores, so pass it
+  // through untouched. Decoding and re-encoding it would hold the bytes and a
+  // second full-size string in memory for no benefit.
+  const data = header.endsWith(";base64") ? payload : Buffer.from(decodeURIComponent(payload)).toString("base64")
   return [
     {
       data,
